@@ -16,7 +16,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make git wget gh
+          sudo apt-get install -y clang lld llvm make git wget gh
 
       - name: Setup OpenOrbis PS4 Toolchain
         env:
@@ -32,7 +32,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh repo clone GoldHEN/GoldHEN_Plugins_SDK /tmp/GoldHEN_SDK -- --depth 1
-          make -C /tmp/GoldHEN_SDK/source OO_PS4_TOOLCHAIN=/opt/OpenOrbis
+          make -C /tmp/GoldHEN_SDK OO_PS4_TOOLCHAIN=/opt/OpenOrbis
+          mkdir -p /tmp/GoldHEN_SDK/lib
+          cp /tmp/GoldHEN_SDK/build/*.a /tmp/GoldHEN_SDK/lib/
 
       - name: Build PRX
         env:
