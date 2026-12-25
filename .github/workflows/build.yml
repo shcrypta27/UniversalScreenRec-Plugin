@@ -23,7 +23,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sudo mkdir -p /opt/OpenOrbis
-          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*.zip" -O /tmp/oo.zip
+          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*linux*.zip" -O /tmp/oo.zip || \
+          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "v0.5.3.zip" -O /tmp/oo.zip
           sudo unzip -q /tmp/oo.zip -d /opt/OpenOrbis
           if [ -d /opt/OpenOrbis/OpenOrbis-PS4-Toolchain ]; then
             sudo mv /opt/OpenOrbis/OpenOrbis-PS4-Toolchain/* /opt/OpenOrbis/
