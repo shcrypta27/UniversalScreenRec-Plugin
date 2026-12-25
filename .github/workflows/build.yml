@@ -16,7 +16,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make git wget gh
+          sudo apt-get install -y clang lld llvm make git wget gh gcc-multilib
 
       - name: Setup OpenOrbis PS4 Toolchain
         env:
@@ -33,15 +33,31 @@ jobs:
         run: |
           gh repo clone GoldHEN/GoldHEN_Plugins_SDK /tmp/GoldHEN_SDK -- --depth 1
           make -C /tmp/GoldHEN_SDK OO_PS4_TOOLCHAIN=/opt/OpenOrbis
-          mkdir -p /tmp/GoldHEN_SDK/lib
-          cp /tmp/GoldHEN_SDK/build/*.a /tmp/GoldHEN_SDK/lib/
 
       - name: Build PRX
         env:
           OO_PS4_TOOLCHAIN: /opt/OpenOrbis
           GOLDHEN_SDK: /tmp/GoldHEN_SDK
         run: |
-          make -C plugin
+          clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
+            --sysroot=/opt/OpenOrbis -isystem /opt/OpenOrbis/include \
+            -I/tmp/GoldHEN_SDK/include -Icapture \
+            -c plugin/screenrec_plugin.c -o plugin/screenrec_plugin.o
+          clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
+            --sysroot=/opt/OpenOrbis -isystem /opt/OpenOrbis/include \
+            -I/tmp/GoldHEN_SDK/include -Icapture \
+            -c capture/capture_engine.c -o capture/capture_engine.o
+          clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
+            --sysroot=/opt/OpenOrbis -isystem /opt/OpenOrbis/include \
+            -I/tmp/GoldHEN_SDK/include -Icapture \
+            -c capture/usr_ipc.c -o capture/usr_ipc.o
+          ld.lld -m elf_x86_64 -pie --script /opt/OpenOrbis/link.x --eh-frame-hdr \
+            -L/opt/OpenOrbis/lib -L/tmp/GoldHEN_SDK \
+            /tmp/GoldHEN_SDK/build/crtprx.o \
+            plugin/screenrec_plugin.o capture/capture_engine.o capture/usr_ipc.o \
+            -lGoldHEN_Hook -lSceVideoOut -lScePad -lSceSysUtil -lkernel -lc \
+            -o plugin/UniversalScreenRec.elf
+          /opt/OpenOrbis/bin/linux/create-fself -in=plugin/UniversalScreenRec.elf -out=plugin/UniversalScreenRec.prx --lib=plugin/UniversalScreenRec.prx
 
       - name: Upload PRX
         uses: actions/upload-artifact@v4
