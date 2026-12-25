@@ -37,7 +37,7 @@ jobs:
           sudo mkdir -p "$OO_PS4_TOOLCHAIN"
           sudo chown -R "$USER:$USER" /opt/OpenOrbis
           gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain "$OO_PS4_TOOLCHAIN" -- --depth 1
-          gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -D "$RUNNER_TEMP"
+          gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*" -D "$RUNNER_TEMP"
           for f in "$RUNNER_TEMP"/*.zip; do [ -e "$f" ] && unzip -oq "$f" -d "$OO_PS4_TOOLCHAIN"; done
           for f in "$RUNNER_TEMP"/*.tar.gz; do [ -e "$f" ] && tar -xzf "$f" -C "$OO_PS4_TOOLCHAIN"; done
           find "$OO_PS4_TOOLCHAIN" -name "create-fself" -exec chmod +x {} \;
