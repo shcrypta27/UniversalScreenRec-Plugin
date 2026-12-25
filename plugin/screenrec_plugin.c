@@ -10,7 +10,7 @@
 #include <orbis/SysUtil.h>
 #include <orbis/VideoOut.h>
 #include <GoldHEN.h>
-#include <GoldHEN/Detour.h>
+#include <Detour.h>
 
 #include "capture_engine.h"
 #include "usr_ipc.h"
