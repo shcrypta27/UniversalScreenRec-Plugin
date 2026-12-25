@@ -37,6 +37,7 @@ jobs:
           sudo mkdir -p "$OO_PS4_TOOLCHAIN"
           sudo chown -R "$USER:$USER" /opt/OpenOrbis
           gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain "$OO_PS4_TOOLCHAIN" -- --depth 1
+          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*" -D "$RUNNER_TEMP" || \
           gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*" -D "$RUNNER_TEMP"
           for f in "$RUNNER_TEMP"/*.zip; do [ -e "$f" ] && unzip -oq "$f" -d "$OO_PS4_TOOLCHAIN"; done
           for f in "$RUNNER_TEMP"/*.tar.gz; do [ -e "$f" ] && tar -xzf "$f" -C "$OO_PS4_TOOLCHAIN"; done
@@ -52,6 +53,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$BUILD_DIR" plugin
+          LIB_DIR=$(dirname "$(find "$OO_PS4_TOOLCHAIN" -name "libkernel.so" | head -n 1)")
+          LINK_X=$(find "$OO_PS4_TOOLCHAIN" -name "link.x" | head -n 1)
+          CREATE_FSELF=$(find "$OO_PS4_TOOLCHAIN" -name "create-fself" | head -n 1)
+
           COMMON_FLAGS=(
             --target=x86_64-pc-freebsd12-elf
             -fPIC
@@ -69,14 +74,13 @@ jobs:
           clang "${COMMON_FLAGS[@]}" -c capture/capture_engine.c -o "$BUILD_DIR/capture_engine.o"
           clang "${COMMON_FLAGS[@]}" -c capture/usr_ipc.c -o "$BUILD_DIR/usr_ipc.o"
 
-          ld.lld -m elf_x86_64 -pie --script "$OO_PS4_TOOLCHAIN/link.x" -e _init --eh-frame-hdr \
-            -L"$OO_PS4_TOOLCHAIN/lib" -L"$GOLDHEN_SDK" \
+          ld.lld -m elf_x86_64 -pie --script "$LINK_X" -e _init --eh-frame-hdr \
+            -L"$LIB_DIR" -L"$GOLDHEN_SDK" \
             "$GOLDHEN_SDK/build/crtprx.o" \
             "$BUILD_DIR/screenrec_plugin.o" "$BUILD_DIR/capture_engine.o" "$BUILD_DIR/usr_ipc.o" \
             -lGoldHEN_Hook -lSceVideoOut -lScePad -lSceSysUtil -lSceLibcInternal -lkernel -lSceSysmodule \
             -o "$BUILD_DIR/UniversalScreenRec.elf"
 
-          CREATE_FSELF=$(find "$OO_PS4_TOOLCHAIN" -name "create-fself" | head -n 1)
           "$CREATE_FSELF" \
             -in="$BUILD_DIR/UniversalScreenRec.elf" \
             -out="$BUILD_DIR/UniversalScreenRec.oelf" \
