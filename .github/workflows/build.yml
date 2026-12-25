@@ -25,6 +25,10 @@ jobs:
           gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain /tmp/OpenOrbis -- --depth 1
           sudo mkdir -p /opt/OpenOrbis
           sudo cp -r /tmp/OpenOrbis/* /opt/OpenOrbis/
+          if [ ! -f /opt/OpenOrbis/bin/linux/create-fself ]; then
+            sudo mkdir -p /opt/OpenOrbis/bin/linux
+            gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*create-fself*" -D /opt/OpenOrbis/bin/linux || true
+          fi
 
       - name: Setup GoldHEN Plugin SDK
         env:
@@ -40,18 +44,19 @@ jobs:
           GOLDHEN_SDK: /tmp/GoldHEN_SDK
         run: |
           clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
-            --sysroot=/opt/OpenOrbis -isystem /opt/OpenOrbis/include \
+            -isysroot /opt/OpenOrbis -isystem /opt/OpenOrbis/include \
             -I/tmp/GoldHEN_SDK/include -Icapture \
             -c plugin/screenrec_plugin.c -o plugin/screenrec_plugin.o
           clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
-            --sysroot=/opt/OpenOrbis -isystem /opt/OpenOrbis/include \
+            -isysroot /opt/OpenOrbis -isystem /opt/OpenOrbis/include \
             -I/tmp/GoldHEN_SDK/include -Icapture \
             -c capture/capture_engine.c -o capture/capture_engine.o
           clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
-            --sysroot=/opt/OpenOrbis -isystem /opt/OpenOrbis/include \
+            -isysroot /opt/OpenOrbis -isystem /opt/OpenOrbis/include \
             -I/tmp/GoldHEN_SDK/include -Icapture \
             -c capture/usr_ipc.c -o capture/usr_ipc.o
-          ld.lld -m elf_x86_64 -pie --script /opt/OpenOrbis/link.x --eh-frame-hdr \
+          ld.lld -m elf_x86_64 -pie --script /tmp/GoldHEN_SDK/linker.x \
+            --eh-frame-hdr --allow-shlib-undefined \
             -L/opt/OpenOrbis/lib -L/tmp/GoldHEN_SDK \
             /tmp/GoldHEN_SDK/build/crtprx.o \
             plugin/screenrec_plugin.o capture/capture_engine.o capture/usr_ipc.o \
