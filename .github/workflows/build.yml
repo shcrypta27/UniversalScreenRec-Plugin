@@ -1,4 +1,4 @@
-name: UniversalScreenRec - PRX Build
+name: Build UniversalScreenRec Plugin
 
 on:
   push:
@@ -9,37 +9,54 @@ on:
       - "plugin/**"
       - "capture/**"
       - ".github/workflows/build.yml"
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-prx:
-    name: Build UniversalScreenRec.prx
-    runs-on: ubuntu-latest
+  build:
+    name: Build PS4 GoldHEN Plugin
+    runs-on: ubuntu-22.04
 
     env:
       OO_PS4_TOOLCHAIN: /opt/OpenOrbis/PS4Toolchain
       GOLDHEN_SDK: /tmp/GoldHEN_SDK
-      BUILD_DIR: build/prx
 
     steps:
-      - name: Checkout UniversalScreenRec
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential clang lld llvm make git gh \
-            unzip tar ca-certificates gcc-multilib g++-multilib
+            build-essential \
+            clang \
+            lld \
+            llvm \
+            make \
+            git \
+            gh \
+            unzip \
+            tar \
+            ca-certificates \
+            gcc-multilib \
+            g++-multilib
 
-      - name: Setup OpenOrbis Toolchain & Stub Libraries
+      - name: Prepare OpenOrbis toolchain directory
+        run: |
+          sudo mkdir -p "$OO_PS4_TOOLCHAIN"
+          sudo chown -R "$(id -u):$(id -g)" /opt/OpenOrbis
+
+      - name: Download OpenOrbis toolchain
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-
-          sudo mkdir -p "$OO_PS4_TOOLCHAIN"
-          sudo chown -R "$(id -u):$(id -g)" /opt/OpenOrbis
 
           gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain \
             "$OO_PS4_TOOLCHAIN" -- --depth 1
@@ -49,42 +66,55 @@ jobs:
             -p "*" \
             -D "$RUNNER_TEMP" || true
 
-          for f in "$RUNNER_TEMP"/*.zip; do
-            if [ -f "$f" ]; then
-              unzip -oq "$f" -d "$OO_PS4_TOOLCHAIN"
-            fi
+          find "$RUNNER_TEMP" -maxdepth 1 -type f \
+            \( -name "*.zip" -o -name "*.tar.gz" -o -name "*.tgz" \) \
+            -print0 |
+          while IFS= read -r -d '' archive; do
+            case "$archive" in
+              *.zip)
+                unzip -oq "$archive" -d "$OO_PS4_TOOLCHAIN"
+                ;;
+              *.tar.gz|*.tgz)
+                tar -xzf "$archive" -C "$OO_PS4_TOOLCHAIN"
+                ;;
+            esac
           done
 
-          for f in "$RUNNER_TEMP"/*.tar.gz; do
-            if [ -f "$f" ]; then
-              tar -xzf "$f" -C "$OO_PS4_TOOLCHAIN"
-            fi
-          done
-
-          LIB_KERNEL="$(find "$OO_PS4_TOOLCHAIN" -type f -name libkernel.so -print -quit)"
-
-          if [ -z "$LIB_KERNEL" ]; then
-            make -C "$OO_PS4_TOOLCHAIN/src/lib"
-            LIB_KERNEL="$(find "$OO_PS4_TOOLCHAIN" -type f -name libkernel.so -print -quit)"
-          fi
-
-          LIB_DIR="$(dirname "$LIB_KERNEL")"
+      - name: Build missing OpenOrbis libraries
+        run: |
+          set -euo pipefail
 
           mkdir -p "$OO_PS4_TOOLCHAIN/lib"
-          if [ "$LIB_DIR" != "$OO_PS4_TOOLCHAIN/lib" ]; then
-            cp -a "$LIB_DIR"/. "$OO_PS4_TOOLCHAIN/lib/"
+
+          if [ ! -f "$OO_PS4_TOOLCHAIN/lib/libkernel.so" ]; then
+            make -C "$OO_PS4_TOOLCHAIN/src/lib"
           fi
 
-          LINK_X="$(find "$OO_PS4_TOOLCHAIN" -type f -name link.x -print -quit)"
-          CREATE_FSELF="$(find "$OO_PS4_TOOLCHAIN" -type f -name create-fself -print -quit)"
+          if [ -d "$OO_PS4_TOOLCHAIN/src/lib/build/lib" ]; then
+            find "$OO_PS4_TOOLCHAIN/src/lib/build/lib" \
+              -maxdepth 1 -type f -name "*.so" \
+              -exec cp -f {} "$OO_PS4_TOOLCHAIN/lib/" \;
+          fi
 
-          chmod +x "$CREATE_FSELF"
+          find "$OO_PS4_TOOLCHAIN" \
+            -type f \
+            -name "*.so" \
+            ! -path "$OO_PS4_TOOLCHAIN/lib/*" \
+            -exec cp -f {} "$OO_PS4_TOOLCHAIN/lib/" \;
 
-          echo "LIB_DIR=$OO_PS4_TOOLCHAIN/lib" >> "$GITHUB_ENV"
-          echo "LINK_X=$LINK_X" >> "$GITHUB_ENV"
-          echo "CREATE_FSELF=$CREATE_FSELF" >> "$GITHUB_ENV"
+          if [ ! -f "$OO_PS4_TOOLCHAIN/lib/libkernel.so" ]; then
+            echo "ERROR: libkernel.so is missing."
+            exit 1
+          fi
 
-      - name: Checkout & Build GoldHEN SDK
+          if [ ! -f "$OO_PS4_TOOLCHAIN/link.x" ]; then
+            echo "ERROR: OpenOrbis link.x is missing."
+            exit 1
+          fi
+
+          chmod +x "$OO_PS4_TOOLCHAIN/bin/linux/create-fself"
+
+      - name: Clone GoldHEN Plugin SDK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -93,17 +123,48 @@ jobs:
           gh repo clone GoldHEN/GoldHEN_Plugins_SDK \
             "$GOLDHEN_SDK" -- --depth 1
 
-          make -C "$GOLDHEN_SDK" \
-            OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN"
-
-          HOOK_LIB="$(find "$GOLDHEN_SDK" -name libGoldHEN_Hook.a -print -quit)"
-          echo "HOOK_LIB=$HOOK_LIB" >> "$GITHUB_ENV"
-
-      - name: Compile & Link PRX
+      - name: Build GoldHEN Plugin SDK
         run: |
           set -euo pipefail
 
-          mkdir -p "$BUILD_DIR" plugin
+          make -C "$GOLDHEN_SDK" \
+            OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN"
+
+          if [ ! -f "$GOLDHEN_SDK/libGoldHEN_Hook.a" ]; then
+            echo "ERROR: libGoldHEN_Hook.a was not generated."
+            exit 1
+          fi
+
+          if [ ! -f "$GOLDHEN_SDK/build/crtprx.o" ]; then
+            echo "ERROR: crtprx.o was not generated."
+            exit 1
+          fi
+
+          cp "$GOLDHEN_SDK/libGoldHEN_Hook.a" \
+            "$OO_PS4_TOOLCHAIN/lib/"
+
+      - name: Validate source files
+        run: |
+          set -euo pipefail
+
+          for source in \
+            plugin/screenrec_plugin.c \
+            capture/capture_engine.c \
+            capture/usr_ipc.c \
+            capture/capture_engine.h \
+            capture/usr_ipc.h
+          do
+            if [ ! -f "$source" ]; then
+              echo "ERROR: Required source file missing: $source"
+              exit 1
+            fi
+          done
+
+      - name: Compile plugin and capture engine
+        run: |
+          set -euo pipefail
+
+          mkdir -p build/objects
 
           COMMON_FLAGS=(
             --target=x86_64-pc-freebsd12-elf
@@ -120,30 +181,35 @@ jobs:
             -Icapture
           )
 
-          clang "${COMMON_FLAGS[@]}" \
-            -c plugin/screenrec_plugin.c \
-            -o "$BUILD_DIR/screenrec_plugin.o"
+          clang "${COMMON_FLAGS[@]}" -c \
+            plugin/screenrec_plugin.c \
+            -o build/objects/screenrec_plugin.o
 
-          clang "${COMMON_FLAGS[@]}" \
-            -c capture/capture_engine.c \
-            -o "$BUILD_DIR/capture_engine.o"
+          clang "${COMMON_FLAGS[@]}" -c \
+            capture/capture_engine.c \
+            -o build/objects/capture_engine.o
 
-          clang "${COMMON_FLAGS[@]}" \
-            -c capture/usr_ipc.c \
-            -o "$BUILD_DIR/usr_ipc.o"
+          clang "${COMMON_FLAGS[@]}" -c \
+            capture/usr_ipc.c \
+            -o build/objects/usr_ipc.o
+
+      - name: Link UniversalScreenRec ELF
+        run: |
+          set -euo pipefail
 
           ld.lld \
             -m elf_x86_64 \
             -pie \
-            --script "$LINK_X" \
+            --script "$OO_PS4_TOOLCHAIN/link.x" \
             -e _init \
             --eh-frame-hdr \
-            -L"$LIB_DIR" \
-            -L"$(dirname "$HOOK_LIB")" \
+            -L"$OO_PS4_TOOLCHAIN/lib" \
+            -L"$GOLDHEN_SDK" \
             "$GOLDHEN_SDK/build/crtprx.o" \
-            "$BUILD_DIR/screenrec_plugin.o" \
-            "$BUILD_DIR/capture_engine.o" \
-            "$BUILD_DIR/usr_ipc.o" \
+            build/objects/screenrec_plugin.o \
+            build/objects/capture_engine.o \
+            build/objects/usr_ipc.o \
+            -o build/UniversalScreenRec.elf \
             -lGoldHEN_Hook \
             -lSceVideoOut \
             -lScePad \
@@ -151,18 +217,34 @@ jobs:
             -lSceSysUtil \
             -lSceLibcInternal \
             -lkernel \
-            -lSceSysmodule \
-            -o "$BUILD_DIR/UniversalScreenRec.elf"
+            -lSceSysmodule
 
-          "$CREATE_FSELF" \
-            -in="$BUILD_DIR/UniversalScreenRec.elf" \
-            -out="$BUILD_DIR/UniversalScreenRec.oelf" \
+          if [ ! -s build/UniversalScreenRec.elf ]; then
+            echo "ERROR: Plugin ELF was not generated."
+            exit 1
+          fi
+
+      - name: Generate UniversalScreenRec PRX
+        run: |
+          set -euo pipefail
+
+          mkdir -p plugin
+
+          "$OO_PS4_TOOLCHAIN/bin/linux/create-fself" \
+            -in=build/UniversalScreenRec.elf \
+            -out=build/UniversalScreenRec.oelf \
             --lib="$GITHUB_WORKSPACE/plugin/UniversalScreenRec.prx" \
             --paid 0x3800000000000011
 
-      - name: Upload PRX Artifact
+          if [ ! -s plugin/UniversalScreenRec.prx ]; then
+            echo "ERROR: PRX generation failed."
+            exit 1
+          fi
+
+      - name: Upload UniversalScreenRec PRX
         uses: actions/upload-artifact@v4
         with:
           name: UniversalScreenRec-PRX
           path: plugin/UniversalScreenRec.prx
           if-no-files-found: error
+          retention-days: 30
