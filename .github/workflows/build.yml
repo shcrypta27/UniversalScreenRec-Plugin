@@ -16,18 +16,15 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make git wget unzip gh gcc-multilib
+          sudo apt-get install -y clang lld llvm make git wget gh gcc-multilib
 
       - name: Setup OpenOrbis PS4 Toolchain
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain /tmp/OpenOrbis -- --depth 1
           sudo mkdir -p /opt/OpenOrbis
-          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "OpenOrbis-PS4-Toolchain-v0.5.3.zip" -O /tmp/oo.zip
-          sudo unzip -q /tmp/oo.zip -d /opt/OpenOrbis
-          if [ -d /opt/OpenOrbis/OpenOrbis-PS4-Toolchain ]; then
-            sudo mv /opt/OpenOrbis/OpenOrbis-PS4-Toolchain/* /opt/OpenOrbis/
-          fi
+          sudo cp -r /tmp/OpenOrbis/* /opt/OpenOrbis/
 
       - name: Setup GoldHEN Plugin SDK
         env:
