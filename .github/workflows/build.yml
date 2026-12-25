@@ -16,18 +16,24 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make git wget gh gcc-multilib
+          sudo apt-get install -y clang lld llvm make git wget unzip curl jq gh gcc-multilib
 
       - name: Setup OpenOrbis PS4 Toolchain
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain /tmp/OpenOrbis -- --depth 1
           sudo mkdir -p /opt/OpenOrbis
-          sudo cp -r /tmp/OpenOrbis/* /opt/OpenOrbis/
-          if [ ! -f /opt/OpenOrbis/bin/linux/create-fself ]; then
-            sudo mkdir -p /opt/OpenOrbis/bin/linux
-            gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*create-fself*" -D /opt/OpenOrbis/bin/linux || true
+          URL=$(curl -s https://github.com | jq -r '.assets[] | select(.name | test("linux|toolchain"; "i")) | .browser_download_url' | head -n 1)
+          if [ -z "$URL" ] || [ "$URL" = "null" ]; then
+            URL=$(curl -s https://github.com | jq -r '.[0].assets[] | select(.name | endswith(".zip") or endswith(".tar.gz")) | .browser_download_url' | head -n 1)
+          fi
+          wget -q "$URL" -O /tmp/oo_pkg
+          if file /tmp/oo_pkg | grep -q "Zip"; then
+            sudo unzip -q /tmp/oo_pkg -d /opt/OpenOrbis
+          else
+            sudo tar -xzf /tmp/oo_pkg -C /opt/OpenOrbis
+          fi
+          SUBDIR=$(find /opt/OpenOrbis -maxdepth 2 -name "link.x" -exec dirname {} \; | head -n 1)
+          if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "/opt/OpenOrbis" ]; then
+            sudo mv "$SUBDIR"/* /opt/OpenOrbis/
           fi
 
       - name: Setup GoldHEN Plugin SDK
@@ -55,15 +61,16 @@ jobs:
             -isysroot /opt/OpenOrbis -isystem /opt/OpenOrbis/include \
             -I/tmp/GoldHEN_SDK/include -Icapture \
             -c capture/usr_ipc.c -o capture/usr_ipc.o
-          ld.lld -m elf_x86_64 -pie --script /tmp/GoldHEN_SDK/linker.x \
+          ld.lld -m elf_x86_64 -pie --script /opt/OpenOrbis/link.x \
             --eh-frame-hdr --allow-shlib-undefined \
             -L/opt/OpenOrbis/lib -L/tmp/GoldHEN_SDK \
             /tmp/GoldHEN_SDK/build/crtprx.o \
             plugin/screenrec_plugin.o capture/capture_engine.o capture/usr_ipc.o \
             -lGoldHEN_Hook -lSceVideoOut -lScePad -lSceSysUtil -lkernel -lc \
             -o plugin/UniversalScreenRec.elf
-          chmod +x /opt/OpenOrbis/bin/linux/create-fself
-          /opt/OpenOrbis/bin/linux/create-fself -in=plugin/UniversalScreenRec.elf -out=plugin/UniversalScreenRec.prx --lib=plugin/UniversalScreenRec.prx
+          CREATE_FSELF=$(find /opt/OpenOrbis -name "create-fself" | head -n 1)
+          chmod +x "$CREATE_FSELF"
+          "$CREATE_FSELF" -in=plugin/UniversalScreenRec.elf -out=plugin/UniversalScreenRec.prx --lib=plugin/UniversalScreenRec.prx
 
       - name: Upload PRX
         uses: actions/upload-artifact@v4
