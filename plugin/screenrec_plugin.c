@@ -10,6 +10,7 @@
 #include <orbis/SysUtil.h>
 #include <orbis/VideoOut.h>
 #include <GoldHEN.h>
+#include <GoldHEN/Detour.h>
 
 #include "capture_engine.h"
 #include "usr_ipc.h"
@@ -17,6 +18,7 @@
 static volatile int g_running = 1;
 static pthread_t g_input_thread;
 static Detour g_flip_detour;
+static Detour g_reg_detour;
 
 static void *g_registered_buffers[16];
 static uint32_t g_buf_width = 1920;
@@ -25,8 +27,6 @@ static uint32_t g_buf_pitch = 1920 * 4;
 
 typedef int (*sceVideoOutRegisterBuffers_t)(int32_t handle, int32_t startIndex, void * const *addresses, int32_t bufferNum, const OrbisVideoOutBufferAttribute *attribute);
 typedef int (*sceVideoOutSubmitFlip_t)(int32_t handle, int32_t index, int32_t flipMode, int64_t flipArg);
-
-static Detour g_reg_detour;
 
 static void notify_user(const char *msg) {
     OrbisNotificationRequest req;
@@ -62,9 +62,13 @@ static int hook_sceVideoOutRegisterBuffers(int32_t handle, int32_t startIndex, v
         }
     }
     if (attribute) {
-        if (attribute->width > 0) g_buf_width = attribute->width;
-        if (attribute->height > 0) g_buf_height = attribute->height;
-        if (attribute->pitchInPixel > 0) g_buf_pitch = attribute->pitchInPixel * 4;
+        if (attribute->width > 0) {
+            g_buf_width = attribute->width;
+            g_buf_pitch = attribute->width * 4;
+        }
+        if (attribute->height > 0) {
+            g_buf_height = attribute->height;
+        }
     }
     return orig(handle, startIndex, addresses, bufferNum, attribute);
 }
