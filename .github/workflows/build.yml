@@ -16,16 +16,18 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make git wget gh gcc-multilib
+          sudo apt-get install -y clang lld llvm make git wget unzip gh gcc-multilib
 
       - name: Setup OpenOrbis PS4 Toolchain
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sudo mkdir -p /opt/OpenOrbis
-          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*linux*.tar.gz" -O /tmp/oo.tar.gz || \
-          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*.tar.gz" -O /tmp/oo.tar.gz
-          sudo tar -xzf /tmp/oo.tar.gz -C /opt/OpenOrbis --strip-components=1
+          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*.zip" -O /tmp/oo.zip
+          sudo unzip -q /tmp/oo.zip -d /opt/OpenOrbis
+          if [ -d /opt/OpenOrbis/OpenOrbis-PS4-Toolchain ]; then
+            sudo mv /opt/OpenOrbis/OpenOrbis-PS4-Toolchain/* /opt/OpenOrbis/
+          fi
 
       - name: Setup GoldHEN Plugin SDK
         env:
@@ -58,6 +60,7 @@ jobs:
             plugin/screenrec_plugin.o capture/capture_engine.o capture/usr_ipc.o \
             -lGoldHEN_Hook -lSceVideoOut -lScePad -lSceSysUtil -lkernel -lc \
             -o plugin/UniversalScreenRec.elf
+          chmod +x /opt/OpenOrbis/bin/linux/create-fself
           /opt/OpenOrbis/bin/linux/create-fself -in=plugin/UniversalScreenRec.elf -out=plugin/UniversalScreenRec.prx --lib=plugin/UniversalScreenRec.prx
 
       - name: Upload PRX
