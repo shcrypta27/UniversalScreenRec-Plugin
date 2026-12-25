@@ -31,8 +31,8 @@ jobs:
           OO_PS4_TOOLCHAIN: /opt/OpenOrbis
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo gh repo clone GoldHEN/GoldHEN_Plugins_SDK /opt/GoldHEN_SDK -- --depth 1
-          sudo make -C /opt/GoldHEN_SDK/source OO_PS4_TOOLCHAIN=/opt/OpenOrbis
+          sudo -E gh repo clone GoldHEN/GoldHEN_Plugins_SDK /opt/GoldHEN_SDK -- --depth 1
+          sudo -E make -C /opt/GoldHEN_SDK/source OO_PS4_TOOLCHAIN=/opt/OpenOrbis
 
       - name: Build PRX
         env:
