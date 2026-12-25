@@ -20,6 +20,7 @@ jobs:
       OO_PS4_TOOLCHAIN: /opt/OpenOrbis/PS4Toolchain
       GOLDHEN_SDK: /tmp/GoldHEN_SDK
       BUILD_DIR: build/prx
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout UniversalScreenRec
@@ -28,25 +29,23 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang lld llvm make git curl unzip ca-certificates gcc-multilib g++-multilib
+          sudo apt-get install -y build-essential clang lld llvm make git gh unzip tar ca-certificates gcc-multilib g++-multilib
 
       - name: Download OpenOrbis Toolchain
         run: |
           set -euo pipefail
           sudo mkdir -p "$OO_PS4_TOOLCHAIN"
           sudo chown -R "$USER:$USER" /opt/OpenOrbis
-          curl -fL --retry 3 -o "$RUNNER_TEMP/oo.zip" \
-            "https://github.com"
-          unzip -q "$RUNNER_TEMP/oo.zip" -d "$OO_PS4_TOOLCHAIN"
-          if [ -d "$OO_PS4_TOOLCHAIN/OpenOrbis-PS4-Toolchain" ]; then
-            mv "$OO_PS4_TOOLCHAIN/OpenOrbis-PS4-Toolchain/"* "$OO_PS4_TOOLCHAIN/"
-          fi
-          chmod +x "$OO_PS4_TOOLCHAIN/bin/linux/create-fself"
+          gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain "$OO_PS4_TOOLCHAIN" -- --depth 1
+          gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -D "$RUNNER_TEMP"
+          for f in "$RUNNER_TEMP"/*.zip; do [ -e "$f" ] && unzip -oq "$f" -d "$OO_PS4_TOOLCHAIN"; done
+          for f in "$RUNNER_TEMP"/*.tar.gz; do [ -e "$f" ] && tar -xzf "$f" -C "$OO_PS4_TOOLCHAIN"; done
+          find "$OO_PS4_TOOLCHAIN" -name "create-fself" -exec chmod +x {} \;
 
       - name: Checkout & Build GoldHEN SDK
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com "$GOLDHEN_SDK"
+          gh repo clone GoldHEN/GoldHEN_Plugins_SDK "$GOLDHEN_SDK" -- --depth 1
           make -C "$GOLDHEN_SDK" OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN"
 
       - name: Compile & Link PRX
@@ -77,7 +76,8 @@ jobs:
             -lGoldHEN_Hook -lSceVideoOut -lScePad -lSceSysUtil -lSceLibcInternal -lkernel -lSceSysmodule \
             -o "$BUILD_DIR/UniversalScreenRec.elf"
 
-          "$OO_PS4_TOOLCHAIN/bin/linux/create-fself" \
+          CREATE_FSELF=$(find "$OO_PS4_TOOLCHAIN" -name "create-fself" | head -n 1)
+          "$CREATE_FSELF" \
             -in="$BUILD_DIR/UniversalScreenRec.elf" \
             -out="$BUILD_DIR/UniversalScreenRec.oelf" \
             --lib=plugin/UniversalScreenRec.prx \
