@@ -29,18 +29,21 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
+          sudo apt-get install -y build-essential clang lld llvm make git gh unzip tar ca-certificates gcc-multilib g++-multilib dotnet-sdk-8.0 || \
           sudo apt-get install -y build-essential clang lld llvm make git gh unzip tar ca-certificates gcc-multilib g++-multilib
 
-      - name: Download OpenOrbis Toolchain
+      - name: Setup OpenOrbis Toolchain & Stub Libraries
         run: |
           set -euo pipefail
           sudo mkdir -p "$OO_PS4_TOOLCHAIN"
           sudo chown -R "$USER:$USER" /opt/OpenOrbis
           gh repo clone OpenOrbis/OpenOrbis-PS4-Toolchain "$OO_PS4_TOOLCHAIN" -- --depth 1
-          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*" -D "$RUNNER_TEMP" || \
-          gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*" -D "$RUNNER_TEMP"
-          for f in "$RUNNER_TEMP"/*.zip; do [ -e "$f" ] && unzip -oq "$f" -d "$OO_PS4_TOOLCHAIN"; done
-          for f in "$RUNNER_TEMP"/*.tar.gz; do [ -e "$f" ] && tar -xzf "$f" -C "$OO_PS4_TOOLCHAIN"; done
+          gh release download -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*" -D "$RUNNER_TEMP" || true
+          for f in "$RUNNER_TEMP"/*.zip; do [ -e "$f" ] && unzip -oq "$f" -d "$OO_PS4_TOOLCHAIN" || true; done
+          for f in "$RUNNER_TEMP"/*.tar.gz; do [ -e "$f" ] && tar -xzf "$f" -C "$OO_PS4_TOOLCHAIN" || true; done
+          if [ -z "$(find "$OO_PS4_TOOLCHAIN" -name "libkernel.so")" ]; then
+            make -C "$OO_PS4_TOOLCHAIN/src/lib"
+          fi
           find "$OO_PS4_TOOLCHAIN" -name "create-fself" -exec chmod +x {} \;
 
       - name: Checkout & Build GoldHEN SDK
