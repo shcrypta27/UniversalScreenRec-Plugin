@@ -8,6 +8,7 @@
 #include <orbis/libkernel.h>
 #include <orbis/Pad.h>
 #include <orbis/SysUtil.h>
+#include <orbis/UserService.h>
 #include <orbis/VideoOut.h>
 #include <GoldHEN.h>
 #include <Detour.h>
@@ -56,17 +57,17 @@ static void toggle_recording(void) {
 
 static int hook_sceVideoOutRegisterBuffers(int32_t handle, int32_t startIndex, void * const *addresses, int32_t bufferNum, const OrbisVideoOutBufferAttribute *attribute) {
     sceVideoOutRegisterBuffers_t orig = (sceVideoOutRegisterBuffers_t)g_reg_detour.StubPtr;
-    if (addresses && bufferNum > 0) {
+    if (addresses && bufferNum > 0 && startIndex >= 0) {
         for (int32_t i = 0; i < bufferNum && (startIndex + i) < 16; i++) {
             g_registered_buffers[startIndex + i] = addresses[i];
         }
     }
     if (attribute) {
-        if (attribute->width > 0) {
+        if (attribute->width > 0 && attribute->width <= 3840) {
             g_buf_width = attribute->width;
             g_buf_pitch = attribute->width * 4;
         }
-        if (attribute->height > 0) {
+        if (attribute->height > 0 && attribute->height <= 2160) {
             g_buf_height = attribute->height;
         }
     }
@@ -78,7 +79,7 @@ static int hook_sceVideoOutSubmitFlip(int32_t handle, int32_t index, int32_t fli
 
     usr_capture_status_t st;
     usr_capture_get_status(&st);
-    if (st.state == USR_STATE_RECORDING && index >= 0 && index < 16 && g_registered_buffers[index]) {
+    if (st.state == USR_STATE_RECORDING && index >= 0 && index < 16 && g_registered_buffers[index] != NULL) {
         usr_capture_push_frame(g_registered_buffers[index], g_buf_width, g_buf_height, g_buf_pitch);
     }
 
@@ -88,7 +89,13 @@ static int hook_sceVideoOutSubmitFlip(int32_t handle, int32_t index, int32_t fli
 static void *plugin_worker_thread(void *arg) {
     (void)arg;
     scePadInit();
-    int handle = scePadOpen(0xFF, 0, 0, NULL);
+
+    int user_id = 0;
+    if (sceUserServiceGetInitialUser(&user_id) < 0) {
+        user_id = 0xFF;
+    }
+
+    int handle = scePadOpen(user_id, 0, 0, NULL);
     OrbisPadData pad;
     uint32_t prev_buttons = 0;
 
@@ -101,6 +108,12 @@ static void *plugin_worker_thread(void *arg) {
             notify_user("UniversalScreenRec: Recording stopped");
         } else if (cmd == USR_CMD_TOGGLE) {
             toggle_recording();
+        }
+
+        if (handle < 0) {
+            if (sceUserServiceGetInitialUser(&user_id) == 0) {
+                handle = scePadOpen(user_id, 0, 0, NULL);
+            }
         }
 
         if (handle >= 0 && scePadReadState(handle, &pad) == 0 && pad.connected) {
