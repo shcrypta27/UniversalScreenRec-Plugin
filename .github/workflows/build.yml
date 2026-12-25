@@ -23,8 +23,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sudo mkdir -p /opt/OpenOrbis
-          gh release download v0.5.4 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "toolchain-llvm-18.tar.gz" -O /tmp/oo.tar.gz
-          sudo tar -xzf /tmp/oo.tar.gz -C /opt/OpenOrbis
+          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*linux*.tar.gz" -O /tmp/oo.tar.gz || \
+          gh release download v0.5.3 -R OpenOrbis/OpenOrbis-PS4-Toolchain -p "*.tar.gz" -O /tmp/oo.tar.gz
+          sudo tar -xzf /tmp/oo.tar.gz -C /opt/OpenOrbis --strip-components=1
 
       - name: Setup GoldHEN Plugin SDK
         env:
