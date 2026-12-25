@@ -1,79 +1,91 @@
-name: Build PRX
+name: UniversalScreenRec - PRX Build
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
+    paths:
+      - "plugin/**"
+      - "capture/**"
+      - ".github/workflows/build.yml"
   workflow_dispatch:
 
 jobs:
-  build:
+  build-prx:
+    name: Build UniversalScreenRec.prx
     runs-on: ubuntu-latest
 
+    env:
+      OO_PS4_TOOLCHAIN: /opt/OpenOrbis/PS4Toolchain
+      GOLDHEN_SDK: /tmp/GoldHEN_SDK
+      BUILD_DIR: build/prx
+
     steps:
-      - name: Checkout repository
+      - name: Checkout UniversalScreenRec
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make git wget unzip curl jq gh gcc-multilib
+          sudo apt-get install -y build-essential clang lld llvm make git curl unzip ca-certificates gcc-multilib g++-multilib
 
-      - name: Setup OpenOrbis PS4 Toolchain
+      - name: Download OpenOrbis Toolchain
         run: |
-          sudo mkdir -p /opt/OpenOrbis
-          URL=$(curl -s https://github.com | jq -r '.assets[] | select(.name | test("linux|toolchain"; "i")) | .browser_download_url' | head -n 1)
-          if [ -z "$URL" ] || [ "$URL" = "null" ]; then
-            URL=$(curl -s https://github.com | jq -r '.[0].assets[] | select(.name | endswith(".zip") or endswith(".tar.gz")) | .browser_download_url' | head -n 1)
+          set -euo pipefail
+          sudo mkdir -p "$OO_PS4_TOOLCHAIN"
+          sudo chown -R "$USER:$USER" /opt/OpenOrbis
+          curl -fL --retry 3 -o "$RUNNER_TEMP/oo.zip" \
+            "https://github.com"
+          unzip -q "$RUNNER_TEMP/oo.zip" -d "$OO_PS4_TOOLCHAIN"
+          if [ -d "$OO_PS4_TOOLCHAIN/OpenOrbis-PS4-Toolchain" ]; then
+            mv "$OO_PS4_TOOLCHAIN/OpenOrbis-PS4-Toolchain/"* "$OO_PS4_TOOLCHAIN/"
           fi
-          wget -q "$URL" -O /tmp/oo_pkg
-          if file /tmp/oo_pkg | grep -q "Zip"; then
-            sudo unzip -q /tmp/oo_pkg -d /opt/OpenOrbis
-          else
-            sudo tar -xzf /tmp/oo_pkg -C /opt/OpenOrbis
-          fi
-          SUBDIR=$(find /opt/OpenOrbis -maxdepth 2 -name "link.x" -exec dirname {} \; | head -n 1)
-          if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "/opt/OpenOrbis" ]; then
-            sudo mv "$SUBDIR"/* /opt/OpenOrbis/
-          fi
+          chmod +x "$OO_PS4_TOOLCHAIN/bin/linux/create-fself"
 
-      - name: Setup GoldHEN Plugin SDK
-        env:
-          OO_PS4_TOOLCHAIN: /opt/OpenOrbis
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout & Build GoldHEN SDK
         run: |
-          gh repo clone GoldHEN/GoldHEN_Plugins_SDK /tmp/GoldHEN_SDK -- --depth 1
-          make -C /tmp/GoldHEN_SDK OO_PS4_TOOLCHAIN=/opt/OpenOrbis
+          set -euo pipefail
+          git clone --depth 1 https://github.com "$GOLDHEN_SDK"
+          make -C "$GOLDHEN_SDK" OO_PS4_TOOLCHAIN="$OO_PS4_TOOLCHAIN"
 
-      - name: Build PRX
-        env:
-          OO_PS4_TOOLCHAIN: /opt/OpenOrbis
-          GOLDHEN_SDK: /tmp/GoldHEN_SDK
+      - name: Compile & Link PRX
         run: |
-          clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
-            -isysroot /opt/OpenOrbis -isystem /opt/OpenOrbis/include \
-            -I/tmp/GoldHEN_SDK/include -Icapture \
-            -c plugin/screenrec_plugin.c -o plugin/screenrec_plugin.o
-          clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
-            -isysroot /opt/OpenOrbis -isystem /opt/OpenOrbis/include \
-            -I/tmp/GoldHEN_SDK/include -Icapture \
-            -c capture/capture_engine.c -o capture/capture_engine.o
-          clang --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -Wall \
-            -isysroot /opt/OpenOrbis -isystem /opt/OpenOrbis/include \
-            -I/tmp/GoldHEN_SDK/include -Icapture \
-            -c capture/usr_ipc.c -o capture/usr_ipc.o
-          ld.lld -m elf_x86_64 -pie --script /opt/OpenOrbis/link.x \
-            --eh-frame-hdr --allow-shlib-undefined \
-            -L/opt/OpenOrbis/lib -L/tmp/GoldHEN_SDK \
-            /tmp/GoldHEN_SDK/build/crtprx.o \
-            plugin/screenrec_plugin.o capture/capture_engine.o capture/usr_ipc.o \
-            -lGoldHEN_Hook -lSceVideoOut -lScePad -lSceSysUtil -lkernel -lc \
-            -o plugin/UniversalScreenRec.elf
-          CREATE_FSELF=$(find /opt/OpenOrbis -name "create-fself" | head -n 1)
-          chmod +x "$CREATE_FSELF"
-          "$CREATE_FSELF" -in=plugin/UniversalScreenRec.elf -out=plugin/UniversalScreenRec.prx --lib=plugin/UniversalScreenRec.prx
+          set -euo pipefail
+          mkdir -p "$BUILD_DIR" plugin
+          COMMON_FLAGS=(
+            --target=x86_64-pc-freebsd12-elf
+            -fPIC
+            -funwind-tables
+            -Wall
+            -O2
+            -isysroot "$OO_PS4_TOOLCHAIN"
+            -isystem "$OO_PS4_TOOLCHAIN/include"
+            -I"$GOLDHEN_SDK/include"
+            -I"$GOLDHEN_SDK/include/GoldHEN"
+            -Iplugin
+            -Icapture
+          )
+          clang "${COMMON_FLAGS[@]}" -c plugin/screenrec_plugin.c -o "$BUILD_DIR/screenrec_plugin.o"
+          clang "${COMMON_FLAGS[@]}" -c capture/capture_engine.c -o "$BUILD_DIR/capture_engine.o"
+          clang "${COMMON_FLAGS[@]}" -c capture/usr_ipc.c -o "$BUILD_DIR/usr_ipc.o"
 
-      - name: Upload PRX
+          ld.lld -m elf_x86_64 -pie --script "$OO_PS4_TOOLCHAIN/link.x" -e _init --eh-frame-hdr \
+            -L"$OO_PS4_TOOLCHAIN/lib" -L"$GOLDHEN_SDK" \
+            "$GOLDHEN_SDK/build/crtprx.o" \
+            "$BUILD_DIR/screenrec_plugin.o" "$BUILD_DIR/capture_engine.o" "$BUILD_DIR/usr_ipc.o" \
+            -lGoldHEN_Hook -lSceVideoOut -lScePad -lSceSysUtil -lSceLibcInternal -lkernel -lSceSysmodule \
+            -o "$BUILD_DIR/UniversalScreenRec.elf"
+
+          "$OO_PS4_TOOLCHAIN/bin/linux/create-fself" \
+            -in="$BUILD_DIR/UniversalScreenRec.elf" \
+            -out="$BUILD_DIR/UniversalScreenRec.oelf" \
+            --lib=plugin/UniversalScreenRec.prx \
+            --paid 0x3800000000000011
+
+      - name: Upload PRX Artifact
         uses: actions/upload-artifact@v4
         with:
           name: UniversalScreenRec-PRX
           path: plugin/UniversalScreenRec.prx
+          if-no-files-found: error
