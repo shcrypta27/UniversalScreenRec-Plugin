@@ -64,7 +64,6 @@ jobs:
           LIB_KERNEL="$(find "$OO_PS4_TOOLCHAIN" -type f -name libkernel.so -print -quit)"
 
           if [ -z "$LIB_KERNEL" ]; then
-            echo "libkernel.so missing. Building stub libraries..."
             make -C "$OO_PS4_TOOLCHAIN/src/lib"
             LIB_KERNEL="$(find "$OO_PS4_TOOLCHAIN" -type f -name libkernel.so -print -quit)"
           fi
@@ -148,6 +147,7 @@ jobs:
             -lGoldHEN_Hook \
             -lSceVideoOut \
             -lScePad \
+            -lSceUserService \
             -lSceSysUtil \
             -lSceLibcInternal \
             -lkernel \
